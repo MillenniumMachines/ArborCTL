@@ -11,14 +11,14 @@ On Windows, a **directory junction** to your repo is often reported by Node as a
 ## Prerequisites
 
 - **Node.js** **^20.19 or ≥22.12** (22 LTS recommended) for DWC 3.7 Vite/rolldown builds
-- A **matching DuetWebControl** tree. `plugin.json` uses `"dwcVersion": "auto"` — build against the host you will run (reference pin: **`v3.7.0-beta.1`**, same as NeXT `v0.7.0`).
+- A **matching DuetWebControl** tree. `plugin.json` uses `"dwcVersion": "auto-minor"` — build against the DWC patch version the host runs (reference pin: **`v3.7.1`**, same as NeXT `v0.7.0`).
 
 Clone and install:
 
 ```text
 git clone https://github.com/Duet3D/DuetWebControl.git
 cd DuetWebControl
-git checkout v3.7.0-beta.1
+git checkout v3.7.1
 npm install
 ```
 
@@ -68,7 +68,7 @@ bash dist/build-dwc-plugin.sh /path/to/DuetWebControl
 
 Version is resolved from git tags ([`dist/resolve-build-version.sh`](../dist/resolve-build-version.sh)); do not pass a version argument.
 
-Release CI clones **DWC `v3.7.0-beta.1`**. The ZIP’s `dwcVersion` must **exactly** match the host DWC.
+Release CI clones **DWC `v3.7.1`**. The ZIP’s `dwcVersion` is that version’s major.minor.patch (`3.7.1`), and the host DWC must share it.
 
 ## Troubleshooting
 

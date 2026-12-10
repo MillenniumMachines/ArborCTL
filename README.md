@@ -78,7 +78,7 @@ The **ArborCTL** panel is the canonical configuration UI. It edits **`arborctl-u
 
 - Workflow: **[`.github/workflows/release.yml`](.github/workflows/release.yml)**.
 - **Trigger:** push a **semver git tag** (`vMAJOR.MINOR.PATCH`, `v…-beta.N`, or `v…-rcN`, e.g. **`v0.2.0`**). Other `v*` tags are rejected by [`dist/verify-release-tag.sh`](dist/verify-release-tag.sh).
-- **Action:** clones **DuetWebControl `v3.7.0-beta.1`**, runs **`npm install`**, resolves the version from the tag ([`dist/resolve-build-version.sh`](dist/resolve-build-version.sh)), runs **[`dist/build-dwc-plugin.sh`](dist/build-dwc-plugin.sh)** (no version argument), uploads **`dist/ArborCTL-<semver>.zip`** to a **published** GitHub Release (not draft) with generated release notes.
+- **Action:** clones **DuetWebControl `v3.7.1`**, runs **`npm install`**, resolves the version from the tag ([`dist/resolve-build-version.sh`](dist/resolve-build-version.sh)), runs **[`dist/build-dwc-plugin.sh`](dist/build-dwc-plugin.sh)** (no version argument), uploads **`dist/ArborCTL-<semver>.zip`** to a **published** GitHub Release (not draft) with generated release notes.
 
 **Publish a release:**
 
@@ -91,7 +91,7 @@ Use a **semver** tag. **Pre-releases:** `v0.2.0-rc1` or `v0.2.0-beta.1` (CI stil
 
 ### Manual build (maintainers)
 
-Requires a **DuetWebControl** checkout with **`npm install`** (DWC **3.7.x**; `plugin.json` uses `dwcVersion: "auto"` so the ZIP stamps the exact host version). Node **^20.19 or ≥22.12**. Use Git Bash / WSL on Windows.
+Requires a **DuetWebControl** checkout with **`npm install`** (DWC **3.7.x**; `plugin.json` uses `dwcVersion: "auto-minor"`, so the ZIP stamps the DWC version's major.minor.patch, e.g. `3.7.1`, and the host DWC must share it). Node **^20.19 or ≥22.12**. Use Git Bash / WSL on Windows.
 
 Version is **not** a CLI argument — it comes from git tags (exact tag on HEAD, otherwise the nearest tag). On an untagged commit the ZIP is `ArborCTL-<semver>-<sha>[-dirty].zip`.
 

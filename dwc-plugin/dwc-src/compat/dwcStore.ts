@@ -30,9 +30,6 @@ function buildMachineSettingsShim() {
 		get spindleRPM(): Array<number> {
 			return settingsStore().spindleRPM;
 		},
-		get moveSteps(): Record<string, Array<number>> {
-			return settingsStore().moveSteps;
-		},
 		get displayedAxes(): Array<number> {
 			const axes = machineStore().model.move.axes;
 			const visible: Array<number> = [];
