@@ -17,6 +17,12 @@ M98 P"arborctl/delay-for-command.g" S250
 
 M98 P"arborctl/h100/settings.g"
 
+; Not-responding state (arborctl-vars.g creates these; older installs until a restart)
+if { !exists(global.arborVFDCommLost) }
+    global arborVFDCommLost = { vector(limits.spindles, false) }
+if { !exists(global.arborVFDRetryAt) }
+    global arborVFDRetryAt = { vector(limits.spindles, 0) }
+
 ; FluidNC H100 map as literals (not OM globals). See settings.g comments.
 ; Coils 0x0049/4A/4B = 73/74/75; set Hz 0x0201=513; FC4 0x0000; F005=5; F011=11.
 
@@ -24,14 +30,16 @@ M98 P"arborctl/h100/settings.g"
 if { global.arborState[param.S][0] == null }
     set global.arborState[param.S][0] = { vector(10, null) }
 
-; Initialize VFD Status objects if not already done
+; Initialize VFD Status objects if not already done. Running starts true (not
+; known to be stopped), so the first pass reads the VFD and stops it if it is
+; still running with RRF's spindle off, e.g. after a board restart.
 if { global.arborVFDStatus[param.S] == null }
     set global.arborVFDStatus[param.S] = { vector(5, 0) }
-    set global.arborVFDStatus[param.S][0] = false
+    set global.arborVFDStatus[param.S][0] = true
     set global.arborVFDStatus[param.S][1] = 0
     set global.arborVFDStatus[param.S][2] = 0
     set global.arborVFDStatus[param.S][3] = 0
-    set global.arborVFDStatus[param.S][4] = true
+    set global.arborVFDStatus[param.S][4] = false
 
 ; Initialize VFD Power objects if not already done
 if { global.arborVFDPower[param.S] == null }
@@ -79,8 +87,15 @@ if { global.arborState[param.S][3] == null }
 
 var shouldRun = { (spindles[param.S].state == "forward" || spindles[param.S].state == "reverse") && spindles[param.S].active > 0 }
 var wasRunning = { global.arborVFDStatus[param.S] != null ? global.arborVFDStatus[param.S][0] : false }
+var commLost = { global.arborVFDCommLost[param.S] }
+var nowMs = { state.upTime * 1000 + state.msUpTime }
 
-if { !var.shouldRun && !var.wasRunning }
+if { !var.shouldRun && !var.wasRunning && !var.commLost }
+    M99
+
+; While the VFD isn't answering, every failed read logs an error, so with RRF's
+; spindle off try only when arborVFDRetryAt is due (see the no-reply branch).
+if { var.commLost && !var.shouldRun && var.nowMs < global.arborVFDRetryAt[param.S] }
     M99
 
 ; FC4 monitor at 0x0000. FluidNC uses B2 (Hz + set Hz). Wider counts often
@@ -95,11 +110,30 @@ if { (var.freqWords == null || #var.freqWords < 1) && var.fc4Try != 2 }
     set var.freqWords = { global.arborRetVal }
 
 if { var.freqWords == null || #var.freqWords < 1 }
-    echo { "ArborCtl: H100 stopped responding to inputs." }
-    if { exists(global.arborVFDCommReady) }
-        set global.arborVFDCommReady[param.S] = false
-    set global.arborState[param.S][4] = true
+    ; No reply. Keep the comms gate (arborVFDCommReady) open: closing it would stop
+    ; every later pass, stop commands included, until a restart. Keep trying
+    ; instead, and keep arborVFDStatus[S][0] at its last value: if the VFD was
+    ; running it may still be.
+    if { !var.commLost }
+        echo { "ArborCtl: H100 (spindle " ^ param.S ^ ") isn''t responding." }
+        set global.arborVFDCommLost[param.S] = true
+    set global.arborVFDRetryAt[param.S] = { var.nowMs + (var.wasRunning ? 2000 : 10000) }
+    set global.arborVFDStatus[param.S][4] = false
+    set global.arborVFDPower[param.S][0] = 0
+    set global.arborVFDPower[param.S][1] = 0
+    set global.arborState[param.S][1] = false
+    set global.arborState[param.S][2] = false
+    ; A spindle that should run can't be controlled: error (control-spindle.g
+    ; pauses a running job). With RRF's spindle off, send stop anyway.
+    set global.arborState[param.S][4] = { var.shouldRun }
+    if { !var.shouldRun }
+        M98 P"arborctl/delay-for-command.g"
+        M260.1 P{param.C} A{param.A} F5 R75 B{1,}
     M99
+
+if { var.commLost }
+    echo { "ArborCtl: H100 (spindle " ^ param.S ^ ") is responding again." }
+    set global.arborVFDCommLost[param.S] = false
 
 var vfdOutputDeciHz = { var.freqWords[0] }
 var vfdSetDeciHz = { #var.freqWords > 1 ? var.freqWords[1] : var.freqWords[0] }
@@ -121,7 +155,8 @@ if { !var.shouldRun && var.vfdRunning }
     M98 P"arborctl/delay-for-command.g"
     M260.1 P{param.C} A{param.A} F6 R513 B{0,}
     set var.commandChange = true
-    set var.vfdRunning = false
+    ; vfdRunning stays as read: the spindle is still slowing down, so status
+    ; [0] stays true (and stop is sent again each pass) until the VFD reads 0 Hz.
     set var.lastDir = 0
 elif { var.shouldRun }
     ; f = |RPM| * poles / 120 ; store as deci-Hz
@@ -156,7 +191,7 @@ elif { var.shouldRun }
 ; RPM = 120 * f / poles
 var currentRPM = { var.currentFrequency * 120 / var.numPoles }
 var stableHz = { abs(spindles[param.S].active) * var.numPoles / 120 }
-var isStable = { var.vfdRunning && abs(var.currentFrequency - var.stableHz) < 1.0 }
+var isStable = { var.shouldRun && var.vfdRunning && abs(var.currentFrequency - var.stableHz) < 1.0 }
 
 set global.arborState[param.S][2] = { global.arborVFDStatus[param.S] != null ? global.arborVFDStatus[param.S][4] : false }
 set global.arborState[param.S][1] = { var.commandChange }

@@ -35,8 +35,25 @@ var modelFile = { "arborctl/" ^ var.nxtIds[var.spindleModel] ^ "/control.g" }
 if { exists(global.arborVFDCommReady) && !global.arborVFDCommReady[param.S] }
     M99
 
+; One driver run at a time. The daemon, G4.9 and older nxt M3.9 / M5.9 all call
+; this file, and RRF runs channels a line at a time in turn. Two runs at once
+; share arborRetVal and the status globals, so one can clear the other's Modbus
+; reply, which looks like a VFD that stopped answering. The lock is taken in a
+; single set, so two channels can't both find it free. Its value is
+; state.upTime * 16 + input channel. A lock held for more than 10 s is taken
+; over (its holder was cancelled or aborted). A caller that finds it held skips
+; this run: the holder or the next daemon pass does the work.
+if { !exists(global.arborCtlLock) }
+    global arborCtlLock = null
+set global.arborCtlLock = { (global.arborCtlLock == null || state.upTime * 16 - global.arborCtlLock > 160) ? state.upTime * 16 + state.thisInput : global.arborCtlLock }
+if { mod(global.arborCtlLock, 16) != state.thisInput }
+    M99
+
 ; Run the appropriate VFD control file for the given spindle
 M98 P{var.modelFile} S{param.S} C{var.spindleChannel} A{var.spindleAddr}
+
+; Free the lock before anything below can pause the job.
+set global.arborCtlLock = null
 
 ; Check for unexpected spindle instability
 ; This happens when:

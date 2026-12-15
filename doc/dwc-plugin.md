@@ -34,6 +34,7 @@ The panel reads **user globals** from `state.machine.model.global` (with a fallb
 | `arborVFDStatus` | Per-spindle `{ running, dir, Hz, RPM, stable }` |
 | `arborVFDPower` | Per-spindle `{ watts, loadPercent }` — meaning depends on driver |
 | `arborVFDCommReady` | Per-spindle comm gate after successful config probe |
+| `arborVFDCommLost` | Per-spindle: the VFD isn't answering status reads (H100). The driver keeps trying, sends stop while RRF's spindle is off, and clears it when the VFD answers. The page shows **No response** and hides the last readings |
 | `arborMaxLoad` | Reserved overload threshold (%); not applied — see [feed-protect-notes.md](feed-protect-notes.md) |
 | `arborctlDaemonEnabled` | Runtime poll gate; `false` while paused for plugin update |
 
@@ -115,6 +116,7 @@ When ArborCTL is loaded, the panel lists **configured** spindles with Comm / Run
 
 - **Plugin missing in `npm run dev`:** Real copy (not junction); clear localhost site data.
 - **Test Modbus always fails:** Baud, address, UART channel (RRF 3.7: P2 first UART / Scylla RS485), termination, VFD powered; for FC3 confirm register `R`.
+- **Comm shows No response:** the VFD stopped answering status reads (cable, power, address). ArborCTL keeps trying and sends stop while RRF's spindle is off; a running job is paused. If the spindle may still be running, stop it at the VFD.
 - **Telemetry empty:** Daemon running (standalone `daemon.g` or NeXT dispatcher), spindle configured, `arborVFDCommReady` true after config. If you paused for a plugin update, click **Resume daemon** (or reboot).
 - **Plugin update fails (`M2604.g` in use / used by another process):** The Huanyang daemon tick keeps `0:/sys/M2604.g` open. Pause the daemon, wait for the console echo, then retry the ZIP. First upgrade from older ZIPs that listed live numbered metas always needs this pause; see [Installing the plugin](#installing-the-plugin).
 - **`meta command: GCode command too long`:** Known RRF parser limit. In ArborCTL macro sources, avoid very long single lines (especially large `if { ... }` expressions and long string assignments). Split logic into temporary variables and build long messages in multiple `set` steps.
