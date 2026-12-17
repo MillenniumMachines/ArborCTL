@@ -171,22 +171,20 @@ elif { var.shouldRun }
         M260.1 P{param.C} A{param.A} F6 R513 B{var.newFreq,}
         set var.commandChange = true
 
+    ; vfdRunning stays as read: until the VFD reports output, it isn't running. A
+    ; VFD that doesn't start (a fault, no mains) must not look running, or M3.9
+    ; carries on and the job cuts with the spindle stopped. Run is sent again
+    ; each pass until it does start.
     if { spindles[param.S].state == "forward" && (!var.vfdRunning || !var.vfdForward) }
         M98 P"arborctl/delay-for-command.g"
         M260.1 P{param.C} A{param.A} F5 R73 B{1,}
         set var.commandChange = true
         set var.lastDir = 1
-        set var.vfdForward = true
-        set var.vfdReverse = false
-        set var.vfdRunning = true
     elif { spindles[param.S].state == "reverse" && (!var.vfdRunning || !var.vfdReverse) }
         M98 P"arborctl/delay-for-command.g"
         M260.1 P{param.C} A{param.A} F5 R74 B{1,}
         set var.commandChange = true
         set var.lastDir = -1
-        set var.vfdReverse = true
-        set var.vfdForward = false
-        set var.vfdRunning = true
 
 ; RPM = 120 * f / poles
 var currentRPM = { var.currentFrequency * 120 / var.numPoles }
