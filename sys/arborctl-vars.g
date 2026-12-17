@@ -66,11 +66,24 @@ global arborVFDStatus = { vector(limits.spindles, null) }
 global arborVFDPower = { vector(limits.spindles, null) }
 
 ; Per-spindle comm health gate. true once a driver probe has succeeded;
-; cleared by drivers on hard communication failure (so the daemon stops
+; cleared by config.g while it sets the VFD up (so the daemon stops
 ; calling that spindle's control.g until the next successful probe).
 ; The Huanyang driver uses M260.4 which throws unrecoverable errors on
 ; timeout, so the daemon must not call it until this flag is set.
 global arborVFDCommReady = { vector(limits.spindles, false) }
+
+; Per-spindle "VFD isn't answering" flag. The H100 driver sets it when a status
+; read gets no reply and clears it when the VFD answers again. Unlike the gate
+; above it doesn't stop the daemon calling the driver, so the driver keeps
+; trying and a stop still reaches the VFD once it answers.
+global arborVFDCommLost = { vector(limits.spindles, false) }
+
+; While a VFD isn't answering: uptime (ms) of the driver's next try.
+global arborVFDRetryAt = { vector(limits.spindles, 0) }
+
+; Driver lock: one control-spindle.g run at a time. null when free, else
+; state.upTime * 16 + the holder's input channel. See control-spindle.g.
+global arborCtlLock = null
 
 ; Runtime daemon gate. false pauses polling so DSF can replace numbered
 ; sys metas (M2604.g etc.) during plugin update. Do not persist false

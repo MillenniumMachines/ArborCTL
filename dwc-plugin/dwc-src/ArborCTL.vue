@@ -602,6 +602,7 @@ export default defineComponent({
             const st = getOmGlobal("arborVFDStatus");
             const pw = getOmGlobal("arborVFDPower");
             const comm = getOmGlobal("arborVFDCommReady");
+            const lost = getOmGlobal("arborVFDCommLost");
             const rows: TelemetryRow[] = [];
             for (let i = 0; i < cfg.length; i++) {
                 if (cfg[i] == null) {
@@ -609,11 +610,17 @@ export default defineComponent({
                 }
                 const typeIdx = cfg[i][0];
                 const driveName = arborTypeName(typeof typeIdx === "number" ? typeIdx : 0);
-                const s = Array.isArray(st) ? st[i] : null;
-                const p = Array.isArray(pw) ? pw[i] : null;
+                // While the VFD isn't answering, status and power are the last values
+                // read, not what the spindle is doing now: show none of them.
+                const noReply = Array.isArray(lost) && lost[i] === true;
+                const s = !noReply && Array.isArray(st) ? st[i] : null;
+                const p = !noReply && Array.isArray(pw) ? pw[i] : null;
                 let commLabel = "—";
                 let commColor = "grey";
-                if (Array.isArray(comm) && comm[i] === true) {
+                if (noReply) {
+                    commLabel = "No response";
+                    commColor = "error";
+                } else if (Array.isArray(comm) && comm[i] === true) {
                     commLabel = "OK";
                     commColor = "success";
                 } else if (Array.isArray(comm) && comm[i] === false) {
