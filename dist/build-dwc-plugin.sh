@@ -56,6 +56,9 @@ fi
 chmod +x "${REPO_ROOT}/dist/check-node-for-dwc-build.sh"
 "${REPO_ROOT}/dist/check-node-for-dwc-build.sh"
 
+echo "Checking Apply never sends a 0 Hz maximum to the VFD..."
+node "${REPO_ROOT}/dist/check-spindle-limits.mjs" || exit 1
+
 DWC_BUILDER="$(node "${REPO_ROOT}/dist/detect-dwc-plugin-builder.mjs" "${DWC_REPO}")"
 echo "DWC plugin builder: ${DWC_BUILDER}"
 echo "ArborCTL plugin build: embedded ${BUILD_VERSION} (plugin.json ${PLUGIN_SEMVER}, zip ${OUT_NAME})"

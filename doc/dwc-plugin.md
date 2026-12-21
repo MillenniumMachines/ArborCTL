@@ -57,6 +57,8 @@ Until you connect to a board, many fields are empty; the form still renders.
 
 **TH Servo (preliminary)** — RS485 servo spindle support. The UI shows **min/max RPM** instead of Hz summary chips.
 
+**Hz limits** — Apply turns the RRF spindle's RPM range (`L` on its `M950 R…` line) into min/max frequency: RPM × poles / 120, capped at the rated Hz. The Shihlin, Yalang and Huanyang drivers write them to the VFD; the H100 driver keeps them and uses the VFD's own maximum (F005) when it can read it. RRF reports that range only to verbose object model queries, so the panel reads it from the machine when it opens and again before Save or Apply. Save and Apply stay off, with the reason shown, while the range is unknown or its maximum is 0, and the drivers abort on a 0 Hz maximum ([#26](https://github.com/MillenniumMachines/ArborCTL/issues/26)).
+
 **Manual Modbus (experimental)** — User-defined FC3/FC6 holding-register map. See [modbus-manual-experimental.md](modbus-manual-experimental.md).
 
 ---

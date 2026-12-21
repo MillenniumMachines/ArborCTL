@@ -146,6 +146,12 @@ const store: DwcCompatStore = {
 			case "machine/getFileList":
 				return await machineStore().getFileList(payload as string);
 
+			case "machine/request": {
+				// Direct HTTP request to the board, e.g. rr_model with flags DWC's polling doesn't use.
+				const { method, path, params } = payload ?? {};
+				return await machineStore().request(method ?? "GET", path, params ?? null);
+			}
+
 			default:
 				console.warn(`[ArborCTL] dwcStore.dispatch: unsupported action "${action}"`);
 				return undefined;
