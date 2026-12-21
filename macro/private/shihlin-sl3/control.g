@@ -54,10 +54,12 @@ if { global.arborState[param.S][0] == null }
     set var.spindleLimits[0] = { ceil(var.spindleLimits[0] / 100) }
     set var.spindleLimits[1] = { floor(var.spindleLimits[1] / 100) }
 
-    ; Handle the case when frequency conversion factor is 0 or null
-    if { var.freqConv == null || var.freqConv[0] == 0 }
-        echo { "ArborCtl: No frequency conversion factor detected, using default 1:1 mapping" }
-        set var.freqConv = { vector(1, 1) }
+    ; Frequency register units per Hz (#29). 00-08 (P.37) is the speed at 60 Hz. When
+    ; it's set, the frequency registers (set and output) are in those speed units, so
+    ; 00-08 / 60 per Hz; when it's 0, they're in 0.01 Hz.
+    if { var.freqConv[0] == 0 }
+        echo { "ArborCtl: Shihlin-SL3 - 00-08 is 0, using 0.01 Hz frequency units" }
+        set var.freqConv = { vector(1, 100) }
     else
         set var.freqConv[0] = { var.freqConv[0] / 60 }
 
@@ -71,8 +73,8 @@ if { global.arborState[param.S][0] == null }
     set global.arborState[param.S][3] = { var.spindleLimits }
 
 ; Read status bits, frequency, output data
-; 0 = Status, 1 = Req Freq, 2 = Output Freq, 3 = Output Current,
-; 4 = Output Voltage, 5 = Error 1, 6 = Error 2
+; 0 = Status (H1001), 1 = Req Freq, 2 = Output Freq, 3 = Output Current,
+; 4 = Output Voltage, 5 = Error 1 (H1006), 6 = Alarm codes (H1007, latest in the low byte)
 M2601 E0 P{param.C} A{param.A} F3 R{var.statusAddr} B7
 var spindleState = { global.arborRetVal }
 
@@ -88,15 +90,18 @@ if { var.spindleState == null }
     M5
     abort { "ArborCtl: Failed to read spindle state!" }
 
-; Check if VFD is in emergency stop
-if { var.spindleState[0] == 128 }
-    echo { "ArborCtl: VFD in emergency stop!" }
+; Status b7: an alarm stopped the VFD (e.g. OPT, code 160: communication). Say so
+; once; the flag stays set while the alarm does, and control-spindle.g reports it (#30).
+if { mod(floor(var.spindleState[0] / 128), 2) == 1 }
+    if { !global.arborState[param.S][4] }
+        echo { "ArborCtl: Shihlin-SL3 - VFD alarm, code " ^ mod(var.spindleState[6], 256) ^ ". Clear it on the VFD." }
     set global.arborState[param.S][4] = true
     M99
 
 ; Check for VFD errors
 if { var.spindleState[5] > 0 }
-    echo { "ArborCtl: VFD Error detected. Code=" ^ var.spindleState[5] }
+    if { !global.arborState[param.S][4] }
+        echo { "ArborCtl: VFD Error detected. Code=" ^ var.spindleState[5] }
     set global.arborState[param.S][4] = true
     M99
 
@@ -137,7 +142,7 @@ elif { var.shouldRun }
     ; Calculate the frequency to set based on the rpm requested,
     ; the max and min frequencies, the number of poles
     ; and the conversion factor.
-    ; The conversion factor is the RPM that the spindle runs at with a 60Hz input.
+    ; The conversion factor is the frequency registers' units per Hz (see above).
     var numPoles   = { global.arborState[param.S][0][0][1] }
     var convFactor = { global.arborState[param.S][0][1][0] }
     var maxFreq    = { global.arborState[param.S][3][0] }
@@ -168,7 +173,7 @@ elif { var.shouldRun }
         set global.arborState[param.S][1] = { true }
 
 ; RPM = 120 * f / poles
-var currentFrequency = { var.vfdOutputFreq * 0.01 }
+var currentFrequency = { var.vfdOutputFreq / global.arborState[param.S][0][1][0] }
 var currentRPM       = { var.currentFrequency * 120 / global.arborState[param.S][0][0][1] }
 var isStable         = { var.vfdRunning && var.vfdSpeedReached }
 
@@ -196,6 +201,7 @@ if { global.arborVFDPower[param.S] == null }
 set global.arborVFDPower[param.S][0] = { var.spindlePower }
 
 ; Calculate and update load percentage if motor power is known
-if { global.arborMotorSpec[param.S] != null }
-    var loadPercent = { var.spindlePower / (global.arborState[param.S][0][0][0] * 1000) * 100 }
+; Motor power (arborState[][0][0][0]) and output power are both in W (#31).
+if { global.arborMotorSpec[param.S] != null && global.arborState[param.S][0][0][0] > 0 }
+    var loadPercent = { var.spindlePower / global.arborState[param.S][0][0][0] * 100 }
     set global.arborVFDPower[param.S][1] = { var.loadPercent }

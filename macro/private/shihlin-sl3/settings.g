@@ -89,9 +89,12 @@ set global.sl3ConfigParams[13] = { {10007, {5,}} }
 
 ; ========== COMMUNICATION SETTINGS (CONSECUTIVE REGISTERS) ==========
 ; P.52/07-08 - Number of communication retries: 1
-; P.53/07-09 - Communication check time interval: 1.0s (in 0.1s units)
+; P.53/07-09 - Communication timeout: 99999, no timeout check (written as 65535 / HFFFF).
+;   ArborCTL talks to the VFD only while the spindle runs, and a busy daemon can leave
+;   more than a second between messages, so a timeout stopped the spindle by itself
+;   (alarm OPT, #28). The SL3's default is also 99999.
 ; P.153/07-10 - Communication error handling: 0 (alarm and stop)
-set global.sl3ConfigParams[14] = { {10708, {1, 10, 0}} }
+set global.sl3ConfigParams[14] = { {10708, {1, 65535, 0}} }
 
 ; ========== ALARM SETTINGS ==========
 ; P.288/06-40 - Alarm code query: 12

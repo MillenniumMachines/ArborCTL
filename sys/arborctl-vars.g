@@ -27,6 +27,9 @@ global arborMaxRetries = 3
 ; 4: Error state (true when VFD has an error condition)
 global arborState = { vector(limits.spindles, { null, false, false, null, false }) }
 
+; True while a VFD error has been reported (control-spindle.g reports each error once)
+global arborErrorReported = { vector(limits.spindles, false) }
+
 ; USER-FRIENDLY VARIABLES - indexed by spindle number
 ; These are public and intended for external script use
 

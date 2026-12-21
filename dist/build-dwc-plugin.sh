@@ -60,6 +60,9 @@ DWC_BUILDER="$(node "${REPO_ROOT}/dist/detect-dwc-plugin-builder.mjs" "${DWC_REP
 echo "DWC plugin builder: ${DWC_BUILDER}"
 echo "ArborCTL plugin build: embedded ${BUILD_VERSION} (plugin.json ${PLUGIN_SEMVER}, zip ${OUT_NAME})"
 
+echo "Checking the Shihlin SL3 driver against a simulated SL3..."
+node "${REPO_ROOT}/dist/check-shihlin-sl3.mjs" || exit 1
+
 STAGING="$(mktemp -d "${TMPDIR:-/tmp}/arborctl-dwc-XXXXXX")"
 cleanup() { rm -rf "${STAGING}"; }
 trap cleanup EXIT
