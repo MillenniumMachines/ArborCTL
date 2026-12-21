@@ -307,10 +307,10 @@
             <v-row v-else dense class="mt-1">
                 <v-col cols="12">
                     <v-chip size="small" class="mr-2" variant="outlined">
-                        Min Hz (from RRF spindle limits): {{ hzLimits.t }}
+                        Min Hz (from RRF spindle limits): {{ hzLimits ? hzLimits.t : "—" }}
                     </v-chip>
                     <v-chip size="small" variant="outlined">
-                        Max Hz (from RRF spindle limits): {{ hzLimits.e }}
+                        Max Hz (from RRF spindle limits): {{ hzLimits ? hzLimits.e : "—" }}
                     </v-chip>
                 </v-col>
             </v-row>
@@ -404,6 +404,10 @@
 
             <v-divider class="my-4" />
 
+            <v-alert v-if="limitsProblem" type="warning" density="compact" variant="outlined" class="mb-2">
+                {{ limitsProblem }}
+            </v-alert>
+
             <div class="d-flex flex-wrap align-center">
                 <v-btn color="primary" class="mr-2 mb-2" :disabled="uiFrozen || !canSave" :loading="configuring" @click="saveAndConfigureVfd">
                     <v-icon start size="small" icon="mdi-serial-port" />
@@ -444,12 +448,19 @@ import {
     ARBOR_UART_CHANNELS,
     FALLBACK_ARBOR_MODELS,
     MANUAL_MODBUS_INDEX,
+    TH_SERVO_INDEX,
     arborInternalName,
     arborTypeName,
     buildArborCtlConfigCode,
     buildArborCtlUserVarsFile,
     clampArborUartChannel,
-    isArborUartChannel
+    hzLimitsProblem,
+    isArborUartChannel,
+    spindleHzLimits,
+    spindleRpmRange,
+    usesHzLimits,
+    type ArborCtlHzLimits,
+    type SpindleRpmRange
 } from "./arborctlApply";
 
 function getGlobal(key: string): any {
@@ -518,9 +529,6 @@ function fmtTelemetryDir(v: any): string {
 
 const BAUD_LIST = [4800, 9600, 19200, 38400, 57600];
 
-/** Index of "TH Servo (preliminary)" — see arborctlApply MANUAL_MODBUS_INDEX */
-const TH_SERVO_INDEX = 4;
-
 /** Index of "H100" */
 const H100_INDEX = 5;
 
@@ -533,6 +541,8 @@ export default defineComponent({
     },
     data() {
         return {
+            /** Spindle RPM ranges read by refreshSpindleRanges (null: use DWC's copy). */
+            spindleRanges: null as Array<SpindleRpmRange | null> | null,
             saving: false,
             configuring: false,
             testProbing: false,
@@ -671,19 +681,16 @@ export default defineComponent({
             return this.isThServo ? "Frequency (Hz, legacy file field)" : "Frequency (Hz)";
         },
         spindleRpmLimits(): { t: number; e: number } {
-            const model = store.state.machine.model as any;
-            const spindles = model?.spindles;
-            const sid = this.form.spindleId;
             const ratedR = Number(this.form.motorR);
-            const s = spindles && spindles[sid];
-            if (!s) {
+            const range = this.spindleRange;
+            if (!range) {
                 return {
                     t: 0,
                     e: Number.isFinite(ratedR) && ratedR > 0 ? ratedR : 0
                 };
             }
-            const minRpm = s.min != null ? Number(s.min) : 0;
-            let maxRpm = s.max != null ? Number(s.max) : 0;
+            const minRpm = range.min;
+            let maxRpm = range.max;
             if (maxRpm <= 0 && Number.isFinite(ratedR) && ratedR > 0) {
                 maxRpm = ratedR;
             }
@@ -732,21 +739,21 @@ export default defineComponent({
         hasConfiguredSpindle(): boolean {
             return this.spindleSelectItems.length > 0;
         },
-        hzLimits(): { t: number; e: number } {
-            const model = store.state.machine.model as any;
-            const spindles = model?.spindles;
+        /** The selected spindle's RPM range, null until it is known (#26). */
+        spindleRange(): SpindleRpmRange | null {
             const sid = this.form.spindleId;
-            const poles = this.form.motorPoles;
-            const mf = Number(this.form.motorF);
-            const s = spindles && spindles[sid];
-            if (!s || !poles || !mf) {
-                return { t: 0, e: 0 };
+            if (this.spindleRanges != null) {
+                return this.spindleRanges[sid] ?? null;
             }
-            const minRpm = s.min != null ? Number(s.min) : 0;
-            const maxRpm = s.max != null ? Number(s.max) : 0;
-            const t = Math.min(mf, Math.ceil((minRpm / 120) * poles));
-            const e = Math.min(mf, Math.ceil((maxRpm / 120) * poles));
-            return { t, e };
+            const model = store.state.machine.model as any;
+            return spindleRpmRange(model?.spindles?.[sid]);
+        },
+        hzLimits(): ArborCtlHzLimits | null {
+            return spindleHzLimits(this.spindleRange, Number(this.form.motorPoles), Number(this.form.motorF));
+        },
+        /** Why Save and Apply are off because of the spindle's limits, or null. */
+        limitsProblem(): string | null {
+            return usesHzLimits(this.form.typeIndex) ? hzLimitsProblem(this.hzLimits) : null;
         },
         impliedMaxRpm(): number {
             const poles = Number(this.form.motorPoles);
@@ -772,30 +779,21 @@ export default defineComponent({
             return Math.abs(rated - implied) > this.nameplateRpmTol;
         },
         rrfMaxExceedsNameplate(): boolean {
-            const model = store.state.machine.model as any;
-            const spindles = model?.spindles;
-            const sid = this.form.spindleId;
-            const s = spindles && spindles[sid];
+            const range = this.spindleRange;
             const implied = this.impliedMaxRpm;
-            if (!s || implied <= 0) {
+            if (!range || implied <= 0) {
                 return false;
             }
-            const maxRpm = s.max != null ? Number(s.max) : 0;
+            const maxRpm = range.max;
             if (!Number.isFinite(maxRpm) || maxRpm <= 0) {
                 return false;
             }
             return maxRpm > implied + this.nameplateRpmTol;
         },
         previewCmdRpm(): number {
-            const model = store.state.machine.model as any;
-            const spindles = model?.spindles;
-            const sid = this.form.spindleId;
-            const s = spindles && spindles[sid];
-            if (s && s.max != null) {
-                const maxRpm = Number(s.max);
-                if (Number.isFinite(maxRpm) && maxRpm > 0) {
-                    return Math.round(maxRpm);
-                }
+            const maxRpm = this.spindleRange?.max;
+            if (maxRpm != null && maxRpm > 0) {
+                return Math.round(maxRpm);
             }
             const rated = Number(this.form.motorR);
             return Number.isFinite(rated) && rated > 0 ? Math.round(rated) : 0;
@@ -818,7 +816,6 @@ export default defineComponent({
             if (!this.hasConfiguredSpindle) {
                 return false;
             }
-            const hz = this.hzLimits;
             const base =
                 this.form.address >= 1 &&
                 this.form.address <= 247 &&
@@ -830,9 +827,7 @@ export default defineComponent({
                 this.form.motorR > 0 &&
                 this.form.accelSec > 0 &&
                 this.form.decelSec > 0 &&
-                Number.isFinite(hz.t) &&
-                Number.isFinite(hz.e) &&
-                hz.e >= hz.t;
+                this.limitsProblem == null;
             if (!base) {
                 return false;
             }
@@ -904,8 +899,35 @@ export default defineComponent({
     mounted() {
         this.loadFromMachine();
         this.$nextTick(() => this.onModelChange());
+        void this.refreshSpindleRanges();
     },
     methods: {
+        /**
+         * Read the spindles' RPM ranges. RRF reports spindles[].min / max only to verbose
+         * object model queries, and DWC asks for those at connect and while its Object
+         * Model page is open, so its copy can miss them or be out of date (#26). On a
+         * standalone board, read just the spindles key with the verbose flag. With an SBC,
+         * DSF's model has every field, so DWC's copy is right.
+         */
+        async refreshSpindleRanges(): Promise<void> {
+            const model = store.state.machine.model as any;
+            if (model?.sbc != null) {
+                this.spindleRanges = null;
+                return;
+            }
+            try {
+                const reply = await store.dispatch("machine/request", {
+                    method: "GET",
+                    path: "rr_model",
+                    params: { key: "spindles", flags: "d99v" }
+                });
+                const list = (reply as { result?: unknown } | null)?.result;
+                this.spindleRanges = Array.isArray(list) ? list.map((s) => spindleRpmRange(s)) : null;
+            } catch (e) {
+                console.warn("[ArborCTL] could not read the spindle RPM ranges", e);
+                this.spindleRanges = null;
+            }
+        },
         onModelChange(): void {
             const idxArr = getGlobal("arborModelDefaultBaudRateIndex");
             if (Array.isArray(idxArr) && idxArr[this.form.typeIndex] != null) {
@@ -959,12 +981,18 @@ export default defineComponent({
             }
         },
         buildUserVarsFile(): string {
-            return buildArborCtlUserVarsFile(this.form, this.hzLimits, this.modelTypeName);
+            // Only the TH servo gets here without limits, and its driver doesn't use them.
+            return buildArborCtlUserVarsFile(this.form, this.hzLimits ?? { t: 0, e: 0 }, this.modelTypeName);
         },
         async saveUserVars(options?: { quiet?: boolean }): Promise<void> {
             this.saveError = "";
             this.saving = true;
             try {
+                // Limits as the machine has them now, so a 0 Hz maximum never reaches the VFD.
+                await this.refreshSpindleRanges();
+                if (this.limitsProblem) {
+                    throw new Error(this.limitsProblem);
+                }
                 const content = this.buildUserVarsFile();
                 await store.dispatch("machine/upload", {
                     filename: ARBORCTL_USER_VARS_PATH,
@@ -987,7 +1015,7 @@ export default defineComponent({
                     return;
                 }
                 const f = this.form;
-                const hz = this.hzLimits;
+                const hz = this.hzLimits ?? { t: 0, e: 0 };
                 const internal = this.internalName;
                 await store.dispatch("machine/sendCode", `M98 P"${ARBORCTL_USER_VARS_PATH}"`);
                 await store.dispatch("machine/sendCode", buildArborCtlConfigCode(f, hz, internal));

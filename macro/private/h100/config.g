@@ -42,6 +42,10 @@ if { param.E > 599.9 }
 if { param.T < 0 || param.E < 0 }
     abort { "ArborCtl: H100 - Spindle minimum and maximum frequency must be positive!" }
 
+; A 0Hz maximum would stop the VFD running at all, and some VFDs refuse it.
+if { param.E <= 0 }
+    abort { "ArborCtl: H100 - Spindle maximum frequency is 0Hz - set the spindle RPM range with L on its M950 line (e.g. L0:24000)" }
+
 if { !exists(param.W) }
     abort { "ArborCtl: H100 - No motor rated power specified!" }
 
