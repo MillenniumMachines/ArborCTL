@@ -69,8 +69,15 @@ var isStable      = { global.arborVFDStatus[param.S] != null ? global.arborVFDSt
 var commandChange = { global.arborState[param.S][1] }
 var jobRunning    = { job.file.fileName != null && !(state.status == "resuming" || state.status == "pausing" || state.status == "paused") }
 
+; Report a VFD error, and pause the job for it, once: the driver keeps the error flag
+; set while the error lasts, which can be every pass until the VFD is reset (#30).
+if { !exists(global.arborErrorReported) }
+    global arborErrorReported = { vector(limits.spindles, false) }
+var newError = { var.errorDetected && !global.arborErrorReported[param.S] }
+set global.arborErrorReported[param.S] = { var.errorDetected }
+
 ; Check for unexpected instability
-if { (var.wasStable && !var.isStable && !var.commandChange) || var.errorDetected }
+if { (var.wasStable && !var.isStable && !var.commandChange) || var.newError }
     ; Unexpected instability detected - pause job
     echo { "ArborCtl: Spindle " ^ param.S ^ " became unstable!" }
     echo { "ArborCtl: VFD Running=" ^ var.vfdRunning ^ " WasStable=" ^ var.wasStable ^ " IsStable=" ^ var.isStable ^ " CommandChange=" ^ var.commandChange ^ " ErrorDetected=" ^ var.errorDetected }

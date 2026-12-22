@@ -53,6 +53,8 @@ Until you connect to a board, many fields are empty; the form still renders.
 | 4 | TH Servo (preliminary) | `th-servo` |
 | 5 | H100 | `h100` |
 
+**Shihlin SL3** — Apply sets 00-08 (speed display) to the spindle's RPM at 60 Hz, so the VFD shows RPM and its frequency registers are in those units. It leaves the communication timeout (07-09) off (99999), as the SL3 ships: ArborCTL talks to the VFD only while the spindle runs, and not always every second, so a timeout stopped the spindle with alarm OPT ([#28](https://github.com/MillenniumMachines/ArborCTL/issues/28)). If you applied with an earlier version, Apply again, or set 07-09 to 99999 on the keypad and power-cycle the VFD.
+
 **H100** — Standard Modbus RTU (FluidNC-compatible). See [h100-notes.md](h100-notes.md). Load % comes from the FC4 monitor block (output current, or native output power when the reply includes it).
 
 **TH Servo (preliminary)** — RS485 servo spindle support. The UI shows **min/max RPM** instead of Hz summary chips.
