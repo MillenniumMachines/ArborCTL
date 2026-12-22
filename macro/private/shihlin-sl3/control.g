@@ -24,7 +24,14 @@ var errorAddr    = 4103
 var shouldRun = { (spindles[param.S].state == "forward" || spindles[param.S].state == "reverse") && spindles[param.S].active > 0 }
 var wasRunning = { global.arborVFDStatus[param.S] != null ? global.arborVFDStatus[param.S][0] : false }
 
-if { !var.shouldRun && !var.wasRunning }
+; Run was sent and no stop since (arborctl-vars.g creates it; older installs until a
+; restart). The status says stopped until the VFD reports running, so without this
+; an M5 before the next pass would skip the stop (#33).
+if { !exists(global.arborVFDRunSent) }
+    global arborVFDRunSent = { vector(limits.spindles, false) }
+var runSent = { global.arborVFDRunSent[param.S] }
+
+if { !var.shouldRun && !var.wasRunning && !var.runSent }
     ; Spindle should not be running and wasn't running last iteration - skip rest of control
     M99
 
@@ -129,8 +136,10 @@ if { (var.vfdRunning && !var.vfdForward && !var.vfdReverse) || (!var.vfdRunning 
     echo { "ArborCtl: Invalid spindle state detected - emergency VFD stop issued!" }
     M112
 
-; Stop spindle as early as possible if it should not be running
-if { !var.shouldRun && var.vfdRunning }
+; Stop spindle as early as possible if it should not be running: when the VFD
+; reports running, or run was sent since the last stop, as it may not report it yet.
+var stopSent = false
+if { !var.shouldRun && (var.vfdRunning || var.runSent) }
     echo { "ArborCtl: Stopping spindle " ^ param.S }
     ; Stop spindle - Command 0 = Stop
     M2600 E0 P{param.C} A{param.A} F6 R{var.statusAddr} B{0,}
@@ -138,6 +147,9 @@ if { !var.shouldRun && var.vfdRunning }
     M2600 E0 P{param.C} A{param.A} F6 R{var.freqAddr} B{0,}
 
     set global.arborState[param.S][1] = { true }
+    ; Reported running until a reading after this stop shows it stopped.
+    set var.stopSent = true
+    set global.arborVFDRunSent[param.S] = false
 elif { var.shouldRun }
     ; Calculate the frequency to set based on the rpm requested,
     ; the max and min frequencies, the number of poles
@@ -166,11 +178,13 @@ elif { var.shouldRun }
     if { spindles[param.S].state == "forward" && (!var.vfdRunning || !var.vfdForward) }
         M2600 E0 P{param.C} A{param.A} F6 R{var.statusAddr} B{2,}
         set global.arborState[param.S][1] = { true }
+        set global.arborVFDRunSent[param.S] = true
 
     ; Set spindle direction reverse if needed
     elif { spindles[param.S].state == "reverse" && (!var.vfdRunning || !var.vfdReverse) }
         M2600 E0 P{param.C} A{param.A} F6 R{var.statusAddr} B{4,}
         set global.arborState[param.S][1] = { true }
+        set global.arborVFDRunSent[param.S] = true
 
 ; RPM = 120 * f / poles
 var currentFrequency = { var.vfdOutputFreq / global.arborState[param.S][0][1][0] }
@@ -188,7 +202,7 @@ set global.arborState[param.S][4] = { var.spindleState[5] > 0 }
 if { global.arborVFDStatus[param.S] == null }
     set global.arborVFDStatus[param.S] = { vector(5, 0) }
 
-set global.arborVFDStatus[param.S][0] = { var.vfdRunning }
+set global.arborVFDStatus[param.S][0] = { var.vfdRunning || var.stopSent }
 set global.arborVFDStatus[param.S][1] = { var.vfdRunning ? (var.vfdReverse ? -1 : 1) : 0 }
 set global.arborVFDStatus[param.S][2] = { var.currentFrequency }
 set global.arborVFDStatus[param.S][3] = { var.currentRPM }
