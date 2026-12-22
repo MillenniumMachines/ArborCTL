@@ -62,6 +62,8 @@ echo "ArborCTL plugin build: embedded ${BUILD_VERSION} (plugin.json ${PLUGIN_SEM
 
 echo "Checking the Shihlin SL3 driver against a simulated SL3..."
 node "${REPO_ROOT}/dist/check-shihlin-sl3.mjs" || exit 1
+echo "Checking that an M5 right after M3 stops the VFD (H100, Shihlin SL3)..."
+node "${REPO_ROOT}/dist/check-stop-after-run.mjs" || exit 1
 
 STAGING="$(mktemp -d "${TMPDIR:-/tmp}/arborctl-dwc-XXXXXX")"
 cleanup() { rm -rf "${STAGING}"; }

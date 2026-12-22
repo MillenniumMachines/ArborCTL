@@ -84,6 +84,11 @@ global arborVFDCommLost = { vector(limits.spindles, false) }
 ; While a VFD isn't answering: uptime (ms) of the driver's next try.
 global arborVFDRetryAt = { vector(limits.spindles, 0) }
 
+; Per-spindle: a run command went to the VFD and no stop since (H100, Shihlin SL3).
+; While it's set, the driver reads the VFD and sends stop when RRF's spindle is off,
+; even if the last reading had the VFD stopped (#33).
+global arborVFDRunSent = { vector(limits.spindles, false) }
+
 ; Driver lock: one control-spindle.g run at a time. null when free, else
 ; state.upTime * 16 + the holder's input channel. See control-spindle.g.
 global arborCtlLock = null
