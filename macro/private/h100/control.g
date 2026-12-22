@@ -22,6 +22,9 @@ if { !exists(global.arborVFDCommLost) }
     global arborVFDCommLost = { vector(limits.spindles, false) }
 if { !exists(global.arborVFDRetryAt) }
     global arborVFDRetryAt = { vector(limits.spindles, 0) }
+; Run sent and no stop since (#33; also from arborctl-vars.g, older installs as above)
+if { !exists(global.arborVFDRunSent) }
+    global arborVFDRunSent = { vector(limits.spindles, false) }
 
 ; FluidNC H100 map as literals (not OM globals). See settings.g comments.
 ; Coils 0x0049/4A/4B = 73/74/75; set Hz 0x0201=513; FC4 0x0000; F005=5; F011=11.
@@ -89,8 +92,11 @@ var shouldRun = { (spindles[param.S].state == "forward" || spindles[param.S].sta
 var wasRunning = { global.arborVFDStatus[param.S] != null ? global.arborVFDStatus[param.S][0] : false }
 var commLost = { global.arborVFDCommLost[param.S] }
 var nowMs = { state.upTime * 1000 + state.msUpTime }
+; Run was sent and no stop since. The status says stopped until the VFD shows output,
+; so without this an M5 before the next pass would skip the stop (#33).
+var runSent = { global.arborVFDRunSent[param.S] }
 
-if { !var.shouldRun && !var.wasRunning && !var.commLost }
+if { !var.shouldRun && !var.wasRunning && !var.runSent && !var.commLost }
     M99
 
 ; While the VFD isn't answering, every failed read logs an error, so with RRF's
@@ -148,15 +154,20 @@ var numPoles = { global.arborState[param.S][0][1] }
 var maxFreq = { global.arborState[param.S][3][0] }
 var minFreq = { global.arborState[param.S][3][1] }
 
-; Stop as early as possible
-if { !var.shouldRun && var.vfdRunning }
+; Stop as early as possible: when the VFD shows output, or run was sent since the
+; last stop, as the VFD may not show output yet.
+var stopSent = false
+if { !var.shouldRun && (var.vfdRunning || var.runSent) }
     M98 P"arborctl/delay-for-command.g"
     M260.1 P{param.C} A{param.A} F5 R75 B{1,}
     M98 P"arborctl/delay-for-command.g"
     M260.1 P{param.C} A{param.A} F6 R513 B{0,}
     set var.commandChange = true
-    ; vfdRunning stays as read: the spindle is still slowing down, so status
-    ; [0] stays true (and stop is sent again each pass) until the VFD reads 0 Hz.
+    set var.stopSent = true
+    set global.arborVFDRunSent[param.S] = false
+    ; Status [0] stays true (and stop is sent again each pass) until a reading
+    ; after this stop shows 0 Hz: the spindle may still be slowing down, or the
+    ; VFD may not have shown output for the run command yet.
     set var.lastDir = 0
 elif { var.shouldRun }
     ; f = |RPM| * poles / 120 ; store as deci-Hz
@@ -180,11 +191,13 @@ elif { var.shouldRun }
         M260.1 P{param.C} A{param.A} F5 R73 B{1,}
         set var.commandChange = true
         set var.lastDir = 1
+        set global.arborVFDRunSent[param.S] = true
     elif { spindles[param.S].state == "reverse" && (!var.vfdRunning || !var.vfdReverse) }
         M98 P"arborctl/delay-for-command.g"
         M260.1 P{param.C} A{param.A} F5 R74 B{1,}
         set var.commandChange = true
         set var.lastDir = -1
+        set global.arborVFDRunSent[param.S] = true
 
 ; RPM = 120 * f / poles
 var currentRPM = { var.currentFrequency * 120 / var.numPoles }
@@ -198,7 +211,7 @@ set global.arborState[param.S][4] = false
 if { #var.freqWords >= 11 && var.freqWords[10] > 0 }
     set global.arborState[param.S][4] = true
 
-set global.arborVFDStatus[param.S][0] = { var.vfdRunning }
+set global.arborVFDStatus[param.S][0] = { var.vfdRunning || var.stopSent }
 set global.arborVFDStatus[param.S][1] = { var.vfdRunning ? var.lastDir : 0 }
 set global.arborVFDStatus[param.S][2] = { var.currentFrequency }
 set global.arborVFDStatus[param.S][3] = { var.currentRPM }
