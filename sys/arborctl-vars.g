@@ -84,6 +84,10 @@ global arborVFDCommLost = { vector(limits.spindles, false) }
 ; While a VFD isn't answering: uptime (ms) of the driver's next try.
 global arborVFDRetryAt = { vector(limits.spindles, 0) }
 
+; While a VFD isn't answering: uptime (ms) from which the driver says so in the
+; console, null once it has. Later while machine power is off (H100, #36).
+global arborVFDSayLostAt = { vector(limits.spindles, 0) }
+
 ; Per-spindle: a run command went to the VFD and no stop since (H100, Shihlin SL3).
 ; While it's set, the driver reads the VFD and sends stop when RRF's spindle is off,
 ; even if the last reading had the VFD stopped (#33).

@@ -22,6 +22,8 @@ if { !exists(global.arborVFDCommLost) }
     global arborVFDCommLost = { vector(limits.spindles, false) }
 if { !exists(global.arborVFDRetryAt) }
     global arborVFDRetryAt = { vector(limits.spindles, 0) }
+if { !exists(global.arborVFDSayLostAt) }
+    global arborVFDSayLostAt = { vector(limits.spindles, 0) }
 ; Run sent and no stop since (#33; also from arborctl-vars.g, older installs as above)
 if { !exists(global.arborVFDRunSent) }
     global arborVFDRunSent = { vector(limits.spindles, false) }
@@ -95,12 +97,16 @@ var nowMs = { state.upTime * 1000 + state.msUpTime }
 ; Run was sent and no stop since. The status says stopped until the VFD shows output,
 ; so without this an M5 before the next pass would skip the stop (#33).
 var runSent = { global.arborVFDRunSent[param.S] }
+; Machine power off (RRF's power output, M80 / M81). The VFD normally has no power
+; then either, so no reply is expected (#36).
+var powerOff = { state.atxPowerPort != null && state.atxPower != true }
 
 if { !var.shouldRun && !var.wasRunning && !var.runSent && !var.commLost }
     M99
 
-; While the VFD isn't answering, every failed read logs an error, so with RRF's
-; spindle off try only when arborVFDRetryAt is due (see the no-reply branch).
+; While the VFD isn't answering, failed reads take time and log errors on some RRF
+; versions, so with RRF's spindle off try only when arborVFDRetryAt is due (see the
+; no-reply branch).
 if { var.commLost && !var.shouldRun && var.nowMs < global.arborVFDRetryAt[param.S] }
     M99
 
@@ -120,9 +126,16 @@ if { var.freqWords == null || #var.freqWords < 1 }
     ; every later pass, stop commands included, until a restart. Keep trying
     ; instead, and keep arborVFDStatus[S][0] at its last value: if the VFD was
     ; running it may still be.
-    if { !var.commLost }
-        echo { "ArborCtl: H100 (spindle " ^ param.S ^ ") isn''t responding." }
-        set global.arborVFDCommLost[param.S] = true
+    set global.arborVFDCommLost[param.S] = true
+    ; Say so once (arborVFDSayLostAt is null from then on): at once if the spindle
+    ; should run, else not while machine power is off, and not in the first 10 s after
+    ; it comes on, while the VFD starts.
+    if { global.arborVFDSayLostAt[param.S] != null }
+        if { var.powerOff && !var.shouldRun }
+            set global.arborVFDSayLostAt[param.S] = { var.nowMs + 10000 }
+        elif { var.shouldRun || var.nowMs >= global.arborVFDSayLostAt[param.S] }
+            echo { "ArborCtl: H100 (spindle " ^ param.S ^ ") isn''t responding." }
+            set global.arborVFDSayLostAt[param.S] = null
     set global.arborVFDRetryAt[param.S] = { var.nowMs + (var.wasRunning ? 2000 : 10000) }
     set global.arborVFDStatus[param.S][4] = false
     set global.arborVFDPower[param.S][0] = 0
@@ -130,15 +143,26 @@ if { var.freqWords == null || #var.freqWords < 1 }
     set global.arborState[param.S][1] = false
     set global.arborState[param.S][2] = false
     ; A spindle that should run can't be controlled: error (control-spindle.g
-    ; pauses a running job). With RRF's spindle off, send stop anyway.
+    ; pauses a running job).
     set global.arborState[param.S][4] = { var.shouldRun }
-    if { !var.shouldRun }
+    ; With RRF's spindle off, send stop anyway: the VFD may hear it even if its replies
+    ; are lost. RRF prints an error for every write that gets no reply, so (#36):
+    ; - it may be running (run sent, or output at the last reading): on every try, but
+    ;   only the first with machine power off;
+    ; - not known, as nothing was read since the start: once, or not at all with
+    ;   machine power off.
+    ; The reads go on either way, and a VFD that answers and is running is stopped below.
+    var mayRun = { var.runSent || global.arborVFDStatus[param.S][2] > 0 }
+    var firstMiss = { !var.commLost }
+    if { !var.shouldRun && (var.powerOff ? (var.mayRun && var.firstMiss) : (var.mayRun || var.firstMiss)) }
         M98 P"arborctl/delay-for-command.g"
         M260.1 P{param.C} A{param.A} F5 R75 B{1,}
     M99
 
 if { var.commLost }
-    echo { "ArborCtl: H100 (spindle " ^ param.S ^ ") is responding again." }
+    if { global.arborVFDSayLostAt[param.S] == null }
+        echo { "ArborCtl: H100 (spindle " ^ param.S ^ ") is responding again." }
+    set global.arborVFDSayLostAt[param.S] = 0
     set global.arborVFDCommLost[param.S] = false
 
 var vfdOutputDeciHz = { var.freqWords[0] }

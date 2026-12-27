@@ -34,7 +34,7 @@ The panel reads **user globals** from `state.machine.model.global` (with a fallb
 | `arborVFDStatus` | Per-spindle `{ running, dir, Hz, RPM, stable }` |
 | `arborVFDPower` | Per-spindle `{ watts, loadPercent }` — meaning depends on driver |
 | `arborVFDCommReady` | Per-spindle comm gate after successful config probe |
-| `arborVFDCommLost` | Per-spindle: the VFD isn't answering status reads (H100). The driver keeps trying, sends stop while RRF's spindle is off, and clears it when the VFD answers. The page shows **No response** and hides the last readings |
+| `arborVFDCommLost` | Per-spindle: the VFD isn't answering status reads (H100). The driver keeps trying and clears it when the VFD answers. If the VFD may be running while RRF's spindle is off, it also keeps sending stop, unless machine power is off (`state.atxPower`). The page shows **No response** and hides the last readings |
 | `arborMaxLoad` | Reserved overload threshold (%); not applied — see [feed-protect-notes.md](feed-protect-notes.md) |
 | `arborctlDaemonEnabled` | Runtime poll gate; `false` while paused for plugin update |
 

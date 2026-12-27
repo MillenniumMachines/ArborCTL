@@ -63,6 +63,10 @@ FluidNC reads **2 words** (`R0 B2`) for Hz/RPM. Many clones reject longer FC4 bl
 
 **Test Modbus** in the DWC plugin uses FC3 on register `5` (F005).
 
+### VFD without power
+
+RRF prints `Error: no or bad response from Modbus device` for every write that gets no reply. On RRF 3.7.1, a failed read prints nothing. So while the VFD doesn't answer and RRF's spindle is off, the driver keeps reading (every 2 s after a start), but only repeats stop when the VFD may be running: run was sent, or the last reading showed output. With machine power off (`state.atxPower`, `M80` / `M81`) it doesn't repeat stop at all, and says "isn't responding" only if the VFD still doesn't answer 10 s after power comes on.
+
 ## Files
 
 - `macro/private/h100/{config,control,settings}.g` → installed as `0:/sys/arborctl/h100/`

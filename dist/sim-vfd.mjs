@@ -73,7 +73,7 @@ export function vfdMachine(dev, model) {
 		om: {
 			limits: { spindles: 1 },
 			spindles: [{ state: "stopped", active: 0, current: 0 }],
-			state: { upTime: 1000, msUpTime: 0, thisInput: 11, status: "idle" },
+			state: { upTime: 1000, msUpTime: 0, thisInput: 11, status: "idle", atxPowerPort: null, atxPower: null },
 			job: { file: { fileName: null } },
 		},
 		v: {}, p: {}, g: {}, log: [], dev,
