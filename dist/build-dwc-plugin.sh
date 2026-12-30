@@ -69,6 +69,8 @@ echo "Checking that an M5 right after M3 stops the VFD (H100, Shihlin SL3)..."
 node "${REPO_ROOT}/dist/check-stop-after-run.mjs" || exit 1
 echo "Checking that an H100 without power doesn't fill the console with errors..."
 node "${REPO_ROOT}/dist/check-vfd-no-power.mjs" || exit 1
+echo "Checking the same for the Huanyang, manual Modbus and Yalang drivers..."
+node "${REPO_ROOT}/dist/check-vfd-skip-no-power.mjs" || exit 1
 
 STAGING="$(mktemp -d "${TMPDIR:-/tmp}/arborctl-dwc-XXXXXX")"
 cleanup() { rm -rf "${STAGING}"; }

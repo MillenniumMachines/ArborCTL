@@ -88,6 +88,11 @@ global arborVFDRetryAt = { vector(limits.spindles, 0) }
 ; console, null once it has. Later while machine power is off (H100, #36).
 global arborVFDSayLostAt = { vector(limits.spindles, 0) }
 
+; Per-spindle: uptime (s) until which control-spindle.g skips the driver, null = don't
+; skip. The Huanyang, manual Modbus and Yalang drivers set it when the VFD doesn't answer
+; with machine power and RRF's spindle off (#38, #39, #40).
+global arborVFDSkipUntil = { vector(limits.spindles, null) }
+
 ; Per-spindle: a run command went to the VFD and no stop since (H100, Shihlin SL3).
 ; While it's set, the driver reads the VFD and sends stop when RRF's spindle is off,
 ; even if the last reading had the VFD stopped (#33).

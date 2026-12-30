@@ -64,6 +64,10 @@ var maxHz = { global.arborState[param.S][3][1] }
 
 var shouldRun = { (spindles[param.S].state == "forward" || spindles[param.S].state == "reverse") && spindles[param.S].active > 0 }
 
+; Machine power off (RRF's power output, M80 / M81) and the spindle should be off: the VFD
+; normally has no power then either, so no reply is expected (#39).
+var noPower = { !var.shouldRun && state.atxPowerPort != null && state.atxPower != true }
+
 ; Target Hz from RRF spindle RPM (display / stability). Write scale stays wrNum/wrDen.
 var cmdRpm = { abs(spindles[param.S].active) }
 var targetHz = { 0 }
@@ -76,11 +80,13 @@ if { var.shouldRun }
 
 ; --- Read feedback frequency register (optional); else use commanded raw ---
 var rawFb = { var.rawSet }
+var gotReply = false
 if { var.rRf > 0 }
     M98 P"arborctl/delay-for-command.g" S250
     M2601 E0 P{param.C} A{param.A} F3 R{var.rRf} B1
     if { global.arborRetVal != null && #global.arborRetVal >= 1 }
         set var.rawFb = { global.arborRetVal[0] }
+        set var.gotReply = true
 elif { exists(global.arborModbusManualLastRaw) && global.arborModbusManualLastRaw[param.S] != null }
     set var.rawFb = { global.arborModbusManualLastRaw[param.S] }
 
@@ -98,10 +104,25 @@ var freqStable = { abs(var.outHz - var.targetHz) < max(0.25, var.targetHz * 0.05
 
 ; --- Stop ---
 if { !var.shouldRun }
-    M98 P"arborctl/delay-for-command.g" S250
-    M2600 E0 P{param.C} A{param.A} F6 R{var.rWf} B{0,}
-    M98 P"arborctl/delay-for-command.g" S250
-    M2600 E0 P{param.C} A{param.A} F6 R{var.rCmd} B{var.vStop,}
+    if { var.noPower && !var.gotReply }
+        ; RRF prints an error for every write that gets no reply, so send each one once
+        ; (M2600 tries 3 times). If neither is answered, don't try again until machine
+        ; power is back (control-spindle.g).
+        M98 P"arborctl/delay-for-command.g" S250
+        M260.1 P{param.C} A{param.A} F6 R{var.rWf} B{0,}
+        if { result == 0 }
+            set var.gotReply = true
+        M98 P"arborctl/delay-for-command.g" S250
+        M260.1 P{param.C} A{param.A} F6 R{var.rCmd} B{var.vStop,}
+        if { result == 0 }
+            set var.gotReply = true
+        if { !var.gotReply }
+            set global.arborVFDSkipUntil[param.S] = { state.upTime + 10 }
+    else
+        M98 P"arborctl/delay-for-command.g" S250
+        M2600 E0 P{param.C} A{param.A} F6 R{var.rWf} B{0,}
+        M98 P"arborctl/delay-for-command.g" S250
+        M2600 E0 P{param.C} A{param.A} F6 R{var.rCmd} B{var.vStop,}
     set global.arborModbusManualLastRaw[param.S] = { 0 }
     set global.arborState[param.S][1] = { true }
     set global.arborVFDStatus[param.S][0] = { false }

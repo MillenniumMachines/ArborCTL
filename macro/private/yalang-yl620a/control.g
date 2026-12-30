@@ -19,6 +19,12 @@ var setCommandAddr = 0x2000
 var setFrequencyAddr = 0x2001
 var stateBytesAddr = 0x2008
 
+var shouldRun = { (spindles[param.S].state == "forward" || spindles[param.S].state == "reverse") && spindles[param.S].active > 0 }
+
+; Machine power off (RRF's power output, M80 / M81) and the spindle should be off: the VFD
+; normally has no power then either, so no reply is expected (#40).
+var noPower = { !var.shouldRun && state.atxPowerPort != null && state.atxPower != true }
+
 ; Gather Motor Configuration from VFD if not already loaded
 if { global.arborState[param.S][0] == null }
     ; 0 = Motor Rated Current, 1 = Motor Rated Voltage, 2 = Motor Poles
@@ -30,6 +36,11 @@ if { global.arborState[param.S][0] == null }
     var maxFrequency = { global.arborRetVal }
     M2601 E0 P{param.C} A{param.A} F3 R{var.minimumFrequencyAddr} B1
     var minFrequency = { global.arborRetVal }
+
+    ; Don't say so, or try again, until machine power is back (control-spindle.g).
+    if { var.noPower && var.motorCfg == null && var.maxFrequency == null && var.minFrequency == null }
+        set global.arborVFDSkipUntil[param.S] = { state.upTime + 10 }
+        M99
 
     if { var.maxFrequency == null || var.minFrequency == null}
         echo { "Unable to load necessary data from VFD for spindle control!"}
@@ -55,7 +66,8 @@ if { global.arborState[param.S][0] == null }
     set global.arborState[param.S][0] = { var.motorCfg }
     set global.arborState[param.S][3] = { var.spindleLimits }
 
-var shouldRun = { (spindles[param.S].state == "forward" || spindles[param.S].state == "reverse") && spindles[param.S].active > 0 }
+    ; Those reads take a while: the spindle may have been started or stopped meanwhile.
+    set var.shouldRun = { (spindles[param.S].state == "forward" || spindles[param.S].state == "reverse") && spindles[param.S].active > 0 }
 
 ; 0 = Error
 ; 1 = Inverter State
@@ -68,6 +80,13 @@ var shouldRun = { (spindles[param.S].state == "forward" || spindles[param.S].sta
 ; 8 = Acceleration/Deceleration Flags
 M2601 E0 P{param.C} A{param.A} F3 R{var.stateBytesAddr} B9
 var stateBytes = { global.arborRetVal }
+
+if { var.stateBytes == null && var.noPower }
+    ; Not an error. Don't try again until machine power is back (control-spindle.g), unless
+    ; the last reading had the VFD running: then keep reading, so it's stopped if it answers.
+    if { global.arborVFDStatus[param.S] == null || !global.arborVFDStatus[param.S][0] }
+        set global.arborVFDSkipUntil[param.S] = { state.upTime + 10 }
+    M99
 
 if { var.stateBytes == null }
     echo { "ArborCtl: VFD stopped responding to inputs."}
