@@ -87,6 +87,10 @@ if { global.arborState[param.S][3] == null }
 ; Determine what the spindle should be doing based on RRF's state
 var shouldRun = { (spindles[param.S].state == "forward" || spindles[param.S].state == "reverse") && spindles[param.S].active > 0 }
 
+; Machine power off (RRF's power output, M80 / M81) and the spindle should be off: the VFD
+; normally has no power then either, so no reply is expected (#38).
+var noPower = { !var.shouldRun && state.atxPowerPort != null && state.atxPower != true }
+
 ; Read current VFD status via send.g
 
 ; Read set frequency
@@ -109,7 +113,8 @@ var badSetFreq = { var.rawSetFreq == null || #var.rawSetFreq < 5 }
 var badOutFreq = { var.rawOutFreq == null || #var.rawOutFreq < 5 }
 var badOutCurrent = { var.rawCurrent == null || #var.rawCurrent < 5 }
 var haveStatusFrame = { !(var.badSetFreq || var.badOutFreq || var.badOutCurrent) }
-if { !var.haveStatusFrame }
+var gotReply = { var.rawSetFreq != null || var.rawOutFreq != null || var.rawCurrent != null }
+if { !var.haveStatusFrame && !var.noPower }
     echo { "ArborCtl: Huanyang status poll incomplete on spindle " ^ param.S ^ " (continuing with best-effort control)." }
 
 ; Parse values from the responses
@@ -147,10 +152,14 @@ if { var.doStop }
     ; Set frequency to 0 (not a negative). Control stop byte is 0x08, not -1.
     M2604 P{param.C} A{param.A} B{{0x05, 0x02, 0x00, 0x00}} R4
     G4 P{var.cmdWait}
+    if { global.arborRetVal != null }
+        set var.gotReply = true
 
     ; Stop spindle
     M2604 P{param.C} A{param.A} B{{0x03, 0x01, 0x08}} R3
     G4 P{var.cmdWait}
+    if { global.arborRetVal != null }
+        set var.gotReply = true
 
     set var.reportedDirection = { 0 }
     set var.commandChange = { true }
@@ -210,6 +219,11 @@ elif { var.shouldRun }
             G4 P{var.cmdWait}
             set var.reportedDirection = { -1 }
             set var.commandChange = { true }
+
+; No reply to anything: RRF prints an error for every frame, so don't try again until
+; machine power is back (control-spindle.g).
+if { var.noPower && !var.gotReply }
+    set global.arborVFDSkipUntil[param.S] = { state.upTime + 10 }
 
 ; RPM = 120 * f / poles
 var currentRPM = { var.currentFreq * 120 / var.numPoles }

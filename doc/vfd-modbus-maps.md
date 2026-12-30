@@ -20,6 +20,7 @@ Every driver fills the same per-spindle vectors (see [`sys/arborctl-vars.g`](../
 | `arborVFDStatus[S]` | `{ running, dir, Hz-or-RPM, RPM, stable }` — TH Servo stores RPM in both `[2]` and `[3]` |
 | `arborVFDPower[S]` | `{ watts, loadPercent }` — meaning is driver-defined; `{0, 0}` if unavailable |
 | `arborVFDRunSent[S]` | H100, Shihlin SL3: true from a run command until the next stop. With RRF's spindle off these drivers skip the poll when the last reading had the VFD stopped, but not while this is set: they read the VFD and send stop. After that stop `running` stays true until a later reading shows the VFD stopped |
+| `arborVFDSkipUntil[S]` | Huanyang, manual Modbus, Yalang: set when the VFD doesn't answer with machine power off (`state.atxPower`) and RRF's spindle off. `control-spindle.g` then skips the driver, so the console doesn't fill with errors, until power has been on for 10 s or the spindle should run. `null` = not skipped |
 
 Helpers:
 

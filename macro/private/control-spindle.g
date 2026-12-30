@@ -49,6 +49,22 @@ set global.arborCtlLock = { (global.arborCtlLock == null || state.upTime * 16 - 
 if { mod(global.arborCtlLock, 16) != state.thisInput }
     M99
 
+; With machine power off (RRF's power output, M80 / M81), the VFD normally has no power
+; either. When it doesn't answer then, and RRF's spindle is off, the Huanyang, manual
+; Modbus and Yalang drivers set arborVFDSkipUntil: every further try would print errors
+; or messages again (#38, #39, #40). Skip the driver until machine power has been on for
+; 10 s, so the VFD has started, or until the spindle should run.
+if { !exists(global.arborVFDSkipUntil) }
+    global arborVFDSkipUntil = { vector(limits.spindles, null) }
+if { global.arborVFDSkipUntil[param.S] != null }
+    var shouldRun = { (spindles[param.S].state == "forward" || spindles[param.S].state == "reverse") && spindles[param.S].active > 0 }
+    if { !var.shouldRun && state.atxPowerPort != null && state.atxPower != true }
+        set global.arborVFDSkipUntil[param.S] = { state.upTime + 10 }
+    if { !var.shouldRun && state.upTime < global.arborVFDSkipUntil[param.S] }
+        set global.arborCtlLock = null
+        M99
+    set global.arborVFDSkipUntil[param.S] = null
+
 ; Run the appropriate VFD control file for the given spindle
 M98 P{var.modelFile} S{param.S} C{var.spindleChannel} A{var.spindleAddr}
 

@@ -5,6 +5,10 @@
  * M99) and the few G/M-codes the drivers use. Modbus goes to ctx.dev:
  *   M2601 -> ctx.dev.read(address, function) per register (undefined = no reply)
  *   M2600 / M260.1 -> ctx.dev.write(address, value, function)
+ *   M2604 -> ctx.dev.frame(bytes) (Huanyang; undefined = no reply)
+ * With ctx.dev.silent the VFD answers nothing: reads give null, and ctx.log gets RRF's
+ * error for each unanswered write or frame (M2600 tries arborMaxRetries times). RRF
+ * prints nothing for an unanswered read into a variable (3.6.4 and 3.7.1).
  * M98 runs the macro (arborctl/... from macro/private/, the rest from sys/), except
  * delay-for-command.g. M5, M25 and M112 go to ctx.log (M112 aborts).
  *
@@ -75,7 +79,8 @@ function unwrapBraces(s) {
 	return null;
 }
 
-const ROOTS = { var: "v", global: "g", param: "p", iterations: "it", state: "om.state", limits: "om.limits", job: "om.job", spindles: "om.spindles" };
+const ROOTS = { var: "v", global: "g", param: "p", iterations: "it", state: "om.state", limits: "om.limits", job: "om.job", spindles: "om.spindles", result: "om.result" };
+const NO_REPLY = "Error: no or bad response from Modbus device";
 
 /** RRF expression -> JS. */
 function toJs(expr) {
@@ -90,8 +95,8 @@ function toJs(expr) {
 		.replace(/\{/g, "[").replace(/\}/g, "]")
 		.replace(/exists\(\s*global\.(\w+)\s*\)/g, '("$1" in g)')
 		.replace(/exists\(\s*param\.(\w+)\s*\)/g, '("$1" in p)')
-		.replace(/#(var|global)\.(\w+)/g, (_, r, n) => `${ROOTS[r]}.${n}.length`)
-		.replace(/(?<![\w.])(var|global|param|iterations|state|limits|job|spindles)\b/g, (_, r) => ROOTS[r])
+		.replace(/#(var|global)\.(\w+)((?:\[[^\]]+\])*)/g, (_, r, n, idx) => `${ROOTS[r]}.${n}${idx.replace(/\bparam\b/g, "p")}.length`)
+		.replace(/(?<![\w.])(var|global|param|iterations|state|limits|job|spindles|result)\b/g, (_, r) => ROOTS[r])
 		.replace(/\b(floor|ceil|abs|min|max|sqrt)\(/g, "Math.$1(")
 		.replace(/\bmod\(/g, "mod(")
 		.replace(/\bvector\(/g, "vec(")
@@ -159,13 +164,22 @@ function command(code, ctx, it) {
 		case "M2601": { // read B registers from R, function F (3 holding, 4 input)
 			const regs = [];
 			for (let i = 0; i < p.B; i++) regs.push(dev.read(p.R + i, p.F ?? 3));
-			ctx.g.arborRetVal = regs.some((r) => r === undefined) ? null : regs;
+			ctx.g.arborRetVal = dev.silent || regs.some((r) => r === undefined) ? null : regs;
+			return;
+		}
+		case "M2604": { // Huanyang frame
+			const reply = dev.frame(p.B);
+			ctx.g.arborRetVal = dev.silent ? null : reply ?? null;
+			if (ctx.g.arborRetVal === null) ctx.log.push(NO_REPLY);
 			return;
 		}
 		case "M2600": // write registers from R (F6)
 		case "M260.1": // write without a read-back check: F5 coil, F6 register
 			p.B.forEach((val, i) => dev.write(p.R + i, val, p.F ?? 6));
 			ctx.log.push(`write ${p.R}=${p.B.join(",")}`);
+			ctx.om.result = dev.silent ? 2 : 0;
+			if (dev.silent) for (let i = 0; i < (word === "M2600" ? ctx.g.arborMaxRetries : 1); i++) ctx.log.push(NO_REPLY);
+			if (word === "M2600") ctx.g.arborRetVal = dev.silent ? null : p.B;
 			return;
 		case "M5": ctx.om.spindles[0].state = "stopped"; ctx.log.push("M5"); return;
 		case "M25": ctx.log.push("M25"); return;

@@ -67,6 +67,70 @@ export function h100() {
 	};
 }
 
+/** Huanyang HY02D223B: custom frames, not Modbus registers. */
+export const HUANYANG = { CONTROL: 3, SET_HZ: 5, READ: 4, STOP: 0x08 };
+
+export function huanyang() {
+	let outCentiHz = 0;
+	let setCentiHz = 0;
+	const writes = [];
+	const reads = [];
+	return {
+		writes,
+		reads,
+		silent: false,
+		/** Output frequency in Hz, the set frequency with it. */
+		output(hz) { outCentiHz = setCentiHz = hz * 100; },
+		frame(bytes) {
+			const [fn, , data] = bytes;
+			if (fn === HUANYANG.READ) {
+				reads.push(data);
+				const val = [setCentiHz, outCentiHz, outCentiHz ? 25 : 0][data];
+				return [1, fn, 3, Math.floor(val / 256), val % 256];
+			}
+			writes.push([fn, fn === HUANYANG.SET_HZ ? data * 256 + bytes[3] : data]);
+			if (fn === HUANYANG.SET_HZ) setCentiHz = data * 256 + bytes[3];
+			return [1, fn, bytes.length - 2, ...bytes.slice(2)];
+		},
+	};
+}
+
+/** Yalang YL620-A registers. */
+export const YALANG = { MOTOR: 0x0c00, MAX_HZ: 5, MIN_HZ: 9, COMMAND: 0x2000, SET_HZ: 0x2001, STATE: 0x2008, STOP: 1 };
+
+/** A Yalang for a 2-pole, 400 Hz spindle. */
+export function yalang() {
+	const regs = new Map([[YALANG.MOTOR, 80], [YALANG.MOTOR + 1, 220], [YALANG.MOTOR + 2, 2], [YALANG.MAX_HZ, 4000], [YALANG.MIN_HZ, 0]]);
+	const writes = [];
+	const reads = [];
+	const output = (hz) => [0, hz ? 3 : 0, hz * 10, hz * 10, hz ? 25 : 0, 220, 310, 0, 0].forEach((v, i) => regs.set(YALANG.STATE + i, v));
+	output(0);
+	return { writes, reads, silent: false, output, read(addr) { reads.push(addr); return regs.get(addr); }, write(addr, val) { writes.push([addr, val]); } };
+}
+
+/** Registers and values of the simulated manual Modbus drive (arborModbusManualSpec). */
+export const MANUAL = { SET_HZ: 5000, COMMAND: 5001, READ_HZ: 5002, FORWARD: 1, REVERSE: 2, STOP: 7 };
+
+/** A drive for the manual Modbus driver, frequency in 0.1 Hz. */
+export function manual() {
+	let outDeciHz = 0;
+	const writes = [];
+	const reads = [];
+	return {
+		writes,
+		reads,
+		silent: false,
+		output(hz) { outDeciHz = hz * 10; },
+		read(addr) { reads.push(addr); return addr === MANUAL.READ_HZ ? outDeciHz : 0; },
+		write(addr, val) { writes.push([addr, val]); },
+	};
+}
+
+/** arborModbusManualSpec for manual(). readBack: whether it has a register to read the frequency from. */
+export function manualSpec(readBack) {
+	return [MANUAL.SET_HZ, MANUAL.COMMAND, readBack ? MANUAL.READ_HZ : 0, MANUAL.FORWARD, MANUAL.REVERSE, MANUAL.STOP, 1, 6, 1, 10, -1];
+}
+
 /** A one-spindle machine whose spindle 0 is driven by dev (driver index model, channel 2, address 1). */
 export function vfdMachine(dev, model) {
 	const ctx = {
